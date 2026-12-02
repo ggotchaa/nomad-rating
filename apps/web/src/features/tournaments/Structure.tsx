@@ -42,10 +42,11 @@ function PickButton({ entryId, lock, staff }: { entryId: number; lock?: LockReas
 }
 
 export function StageWarnings({ warnings }: { warnings?: StageWarning[] }) {
-  if (!warnings?.length) return null
+  const shown = warnings?.filter((w) => w.code !== 'bracket_size') ?? []
+  if (!shown.length) return null
   return (
     <div className="note note--warn stack">
-      {warnings.map((w, i) => (
+      {shown.map((w, i) => (
         <span key={i}>{t.t.stageWarning(w.code, w.params ?? {})}</span>
       ))}
     </div>

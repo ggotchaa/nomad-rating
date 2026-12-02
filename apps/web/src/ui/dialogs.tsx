@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n/index.ts'
 
-type Request = { kind: 'confirm' | 'prompt' | 'choose'; text: string; initial: string; options?: [string, string][]; resolve: (v: string | null) => void }
+type Request = { kind: 'confirm' | 'prompt' | 'choose'; text: string; initial: string; options?: [string, string][]; neutral?: boolean; resolve: (v: string | null) => void }
 
 let push: ((r: Request) => void) | null = null
 
-function open(kind: Request['kind'], text: string, initial = '', options?: [string, string][]): Promise<string | null> {
+function open(kind: Request['kind'], text: string, initial = '', options?: [string, string][], neutral?: boolean): Promise<string | null> {
   return new Promise((resolve) => {
     if (!push) return resolve(null)
-    push({ kind, text, initial, options, resolve })
+    push({ kind, text, initial, options, neutral, resolve })
   })
 }
 
@@ -18,8 +18,8 @@ export const ask = {
   confirm: (text: string) => open('confirm', text).then((v) => v != null),
   /** Resolves to the entered text, or null when cancelled. */
   prompt: (text: string, initial = '') => open('prompt', text, initial),
-  /** One button per option ([value, label]); resolves to the picked value, or null when cancelled. */
-  choose: <T extends string>(text: string, options: [T, string][]) => open('choose', text, '', options) as Promise<T | null>,
+  /** One button per option ([value, label]); resolves to the picked value, or null when cancelled. `neutral`: no option is highlighted. */
+  choose: <T extends string>(text: string, options: [T, string][], neutral = false) => open('choose', text, '', options, neutral) as Promise<T | null>,
 }
 
 export function DialogHost() {
@@ -59,7 +59,7 @@ export function DialogHost() {
         <div className="row">
           {current.kind === 'choose' ? (
             current.options!.map(([v, label], i) => (
-              <button key={v} type="button" className={`button${i === 0 ? ' button--primary' : ''}`} autoFocus={i === 0} onClick={() => done(v)}>
+              <button key={v} type="button" className={`button${i === 0 && !current.neutral ? ' button--primary' : ''}`} autoFocus={i === 0 && !current.neutral} onClick={() => done(v)}>
                 {label}
               </button>
             ))

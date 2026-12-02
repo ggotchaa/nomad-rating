@@ -32,7 +32,17 @@ export type ConductMatch = {
 
 export type QueueMatch = ConductMatch & { suggestedTableId: number | null; suggestedTable: number | null; waitReason: 'busy' | 'no_table' | null }
 
-export type ConductEntry = { entryId: number; playerId: number; name: string; status: string; seed: number | null; checkedInAt: string | null; members: { playerId: number; name: string; present: boolean }[] | null; rating: number; calibrating: boolean }
+export type HallMatch = ConductMatch & { tournamentId: number; category: string | null }
+export type HallQueueMatch = HallMatch & Omit<QueueMatch, keyof ConductMatch> & { playersFree: boolean }
+export type HallState = {
+  categories: { id: number; name: string | null; status: string }[]
+  tables: { id: number; number: number; match: HallMatch | null }[]
+  queue: HallQueueMatch[]
+  attention: HallMatch[]
+  telegram: Record<number, 'sent' | 'failed' | 'none'>
+}
+
+export type ConductEntry ={ entryId: number; playerId: number; name: string; status: string; seed: number | null; checkedInAt: string | null; members: { playerId: number; name: string; present: boolean }[] | null; rating: number; calibrating: boolean }
 
 export type ConductState = {
   telegram?: Record<number, 'sent' | 'failed' | 'none'>
@@ -48,6 +58,7 @@ export type ConductState = {
     tableIds: number[]
     underfillWarnedAt: string | null
     underfillAckAt: string | null
+    parentId: number | null
   }
   format: { match: ConductState['tournament']['match'] } & Record<string, unknown>
   hallTables: { id: number; number: number }[]

@@ -6,7 +6,7 @@ import { Router } from 'express'
 import { sql } from 'kysely'
 import type { ExpressionBuilder } from 'kysely'
 import { z } from 'zod'
-import { estimateFormat, FORMAT_TEMPLATES, formatTemplate, MEETING_SCHEMES, validateFormat, validateScheme } from '@nomad/engine'
+import { estimateFormat, FORMAT_TEMPLATES, formatTemplate, MEETING_SCHEMES, PICKER_TEMPLATES, validateFormat, validateScheme } from '@nomad/engine'
 import type { Bracket, FormatTemplateId, StandingsResult, TemplateParams, TournamentFormat } from '@nomad/engine'
 import { assertTransition, ENTRY_ACTIVE, ENTRY_OCCUPYING, entryStatus, slugify, tournamentStatus } from '@nomad/shared'
 import type { EntryStatus } from '@nomad/shared'
@@ -32,8 +32,13 @@ export const clubTournamentsRouter = Router({ mergeParams: true })
 type Trx = Transaction<Database>
 
 const FORMAT_NAMES: Record<FormatTemplateId, string> = {
+  places1: 'Сетка −1 (на все места)',
+  places2: 'Сетка −2',
+  groups_places1: 'Группы → Сетка −1',
+  groups_places2: 'Группы → Сетка −2',
+  groups_two: 'Группы → две сетки (верхняя и нижняя)',
   round_robin: 'Круговая',
-  olympic: 'Олимпийская сетка',
+  olympic: 'Олимпийка',
   gs1: 'ГС-1. Группы → сетка N на все места',
   gs2: 'ГС-2. Группы → олимпийка N с матчем за 3-е место',
   gs3: 'ГС-3. Группы, выходят все → сетка',
@@ -82,6 +87,9 @@ const templateParams = z
     advance: z.union([z.literal(4), z.literal(8), z.literal(16), z.literal(32), z.literal(64)]).optional(),
     bracket: z.enum(['all_places', 'single_elim', 'minus2']).optional(),
     consolation: z.enum(['all_places', 'single_elim', 'minus2']).optional(),
+    perGroup: z.number().int().min(1).max(7).optional(),
+    upper: z.enum(['all_places', 'single_elim', 'minus2']).optional(),
+    lower: z.enum(['all_places', 'single_elim', 'minus2']).optional(),
     match: ruleOverride.optional(),
     restMinutes: z.number().int().min(0).max(30).optional(),
   })
@@ -128,7 +136,7 @@ formatTemplatesRouter.delete(
 )
 
 formatsRouter.get('/', (_req, res) => {
-  res.json(FORMAT_TEMPLATES.map((id) => ({ id, name: FORMAT_NAMES[id] })))
+  res.json(PICKER_TEMPLATES.map((id) => ({ id, name: FORMAT_NAMES[id] })))
 })
 
 /** Preview before publishing (F-4): stages, matches, duration. */

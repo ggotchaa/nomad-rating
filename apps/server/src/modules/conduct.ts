@@ -16,7 +16,7 @@ import { notify } from '../notify/index.ts'
 import { notifyNext, refreshCallAnswer, sendCall, sendCallCancelled, sendTableChanged, telegramDelivery } from '../notify/match.ts'
 import { bus } from '../realtime/bus.ts'
 import { busyElsewhere, entryPlayers, eventTournamentIds, siblingActivity, structurePreview } from '../tournaments/busy.ts'
-import { conductState, matchList } from '../tournaments/queue.ts'
+import { conductState, hallState, matchList } from '../tournaments/queue.ts'
 import { draftView } from '../tournaments/stage-edit.ts'
 import { correctResult, finishTournament, recordResult, replaceEntryPlayer, rulesOfMatch, withdrawEntry } from '../tournaments/structure.ts'
 import { playerName } from './players.ts'
@@ -70,6 +70,7 @@ conductRouter.get(
         tableIds: t.table_ids,
         underfillWarnedAt: t.underfill_warned_at,
         underfillAckAt: t.underfill_ack_at,
+        parentId: t.parent_id,
       },
       ...(await conductState(t)),
       telegram: await telegramDelivery(t.id),
@@ -81,6 +82,17 @@ conductRouter.get(
       canCorrect: !role || role.role === 'organizer',
       busyElsewhere: notStarted || t.status === 'running' ? await busyElsewhere(t.id) : {},
     })
+  }),
+)
+
+/** Tables and call queue of all categories of the tournament day (shared right-hand panel). */
+conductRouter.get(
+  '/:id/hall',
+  handler(async (req, res) => {
+    const { t } = await staffTournament(req)
+    const hall = await hallState(t)
+    const telegram = Object.assign({}, ...(await Promise.all(hall.categories.filter((c) => c.status === 'running').map((c) => telegramDelivery(c.id)))))
+    res.json({ ...hall, telegram })
   }),
 )
 

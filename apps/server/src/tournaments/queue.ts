@@ -1,5 +1,6 @@
 // Tables screen / live page state: tables with their current match and the queue of ready matches (M-3, M-6).
 
+import { sql } from 'kysely'
 import { matchRulesFor, planQueue } from '@nomad/engine'
 import { db } from '../db/index.ts'
 import type { CallResponses, Tournament } from '../db/types.ts'
@@ -88,6 +89,63 @@ export async function conductState(t: Tournament) {
     entries: entries
       .map((e) => ({ entryId: e.id, playerId: e.player_id, name: playerName(e), status: e.status, seed: e.seed, checkedInAt: e.checked_in_at, members: e.roster?.length ? e.roster.map((id) => ({ playerId: id, name: memberName.get(id) ?? '', present: e.checked_in_players.includes(id) })) : null, rating: e.rating_at_start ?? e.rating ?? e.start_level, calibrating: e.rating == null }))
       .sort((a, b) => (a.seed ?? 1e6) - (b.seed ?? 1e6) || b.rating - a.rating),
+  }
+}
+
+/**
+ * Tables and call queue of the whole tournament day (all categories): the right-hand panel of the
+ * conduct page. Players are matched by player id, since one player has an entry in every category.
+ */
+export async function hallState(t: Pick<Tournament, 'id' | 'parent_id'>) {
+  const root = t.parent_id ?? t.id
+  const cats = await db
+    .selectFrom('tournaments')
+    .selectAll()
+    .where((eb) => eb.or([eb('id', '=', root), eb('parent_id', '=', root)]))
+    .where('status', 'not in', ['draft', 'cancelled'])
+    .orderBy(sql`parent_id nulls first`)
+    .orderBy('starts_at')
+    .orderBy('id')
+    .execute()
+  const categories = cats.map((c) => ({ id: c.id, name: c.parent_id == null ? c.category_name : (c.category_name ?? c.title), status: c.status }))
+  const running = cats.filter((c) => c.status === 'running')
+  const tableIds = [...new Set(running.flatMap((c) => c.table_ids))]
+  const tables = await db.selectFrom('hall_tables').select(['id', 'number']).where('id', 'in', tableIds.length ? tableIds : [0]).orderBy('number').execute()
+  const tableNumber = new Map(tables.map((x) => [x.id, x.number]))
+  type Item = ReturnType<Awaited<ReturnType<typeof context>>['view']> & { tournamentId: number; category: string | null }
+  const active: Item[] = []
+  const ready: { item: Item; players: number[]; order: number }[] = []
+  const attention: Item[] = []
+  const busy = new Set<number>()
+  for (const [index, c] of running.entries()) {
+    const { entries, matches, view } = await context(c)
+    const players = new Map(entries.map((e) => [e.id, entryPlayers(e)]))
+    const item = (m: (typeof matches)[number]): Item => ({ ...view(m), tournamentId: c.id, category: categories.length > 1 ? (categories.find((x) => x.id === c.id)?.name ?? c.title) : null })
+    for (const m of matches) {
+      const ps = [...(players.get(m.home_entry_id ?? 0) ?? []), ...(players.get(m.away_entry_id ?? 0) ?? [])]
+      if (m.status === 'called' || m.status === 'playing') {
+        active.push(item(m))
+        for (const p of ps) busy.add(p)
+      } else if (m.status === 'scheduled' && m.home_entry_id && m.away_entry_id)
+        ready.push({ item: item(m), players: ps, order: m.round * 1e9 + m.number * 100 + index })
+      if (m.disputed || m.reported_score) attention.push(item(m))
+    }
+  }
+  const used = new Set(active.map((m) => m.tableId))
+  const plan = planQueue({
+    matches: ready.map((r) => ({ id: r.item.id, players: r.players, order: r.order })),
+    freeTables: tables.filter((x) => !used.has(x.id)).map((x) => x.id),
+    busy,
+  })
+  const byId = new Map(ready.map((r) => [r.item.id, r]))
+  return {
+    categories,
+    tables: tables.map((x) => ({ id: x.id, number: x.number, match: active.find((m) => m.tableId === x.id) ?? null })),
+    queue: plan.map((p) => {
+      const r = byId.get(p.matchId)!
+      return { ...r.item, suggestedTableId: p.tableId, suggestedTable: p.tableId ? tableNumber.get(p.tableId) : null, waitReason: p.waitReason, playersFree: !r.players.some((x) => busy.has(x)) }
+    }),
+    attention,
   }
 }
 

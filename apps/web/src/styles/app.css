@@ -1959,6 +1959,13 @@
   min-width: 0;
   overflow-x: auto;
 }
+.conduct-solo,
+.conduct-board__left {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
 .conduct-board__side {
   display: grid;
   gap: 10px;
@@ -1972,6 +1979,81 @@
 }
 .conduct-board__toggle {
   display: none;
+}
+.qlist {
+  display: grid;
+  gap: 6px;
+}
+.qcard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'meta actions' 'names names';
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.qcard__meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.qcard__names {
+  grid-area: names;
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.qcard__actions {
+  grid-area: actions;
+  display: flex;
+  gap: 4px;
+}
+.qcard .button--sm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.qcard .chip {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+.chip--sm {
+  padding: 0 6px;
+  font-size: 11px;
+}
+.catlist {
+  display: grid;
+  gap: 6px;
+}
+.catlist__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.catlist__row > .small {
+  flex: 1;
+  min-width: 8em;
+}
+.tablepick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+.tablepick .button {
+  min-height: 56px;
+  font-size: 20px;
+  font-weight: 700;
 }
 @media (max-width: 1279px) {
   .conduct-board {
@@ -2052,6 +2134,33 @@
 .button--huge {
   min-height: 64px;
   font-size: 17px;
+}
+.score__sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.score__set {
+  display: grid;
+  grid-template-columns: 52px 52px;
+  grid-template-rows: auto auto;
+  column-gap: 4px;
+}
+.score__set small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+.score__set input {
+  width: 52px;
+  min-height: 40px;
+  padding: 0;
+  text-align: center;
+  font-size: 16px;
+}
+.score__set.is-bad input {
+  border-color: var(--bad);
 }
 .score__step {
   display: grid;

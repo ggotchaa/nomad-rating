@@ -6,15 +6,17 @@ import { isNetworkError } from './offline.ts'
 import type { ConductMatch, Game, ScorePayload } from './types.ts'
 
 type Rules = { winsNeeded: number; pointsToWin: number; gamePoints?: 'none' | 'optional' | 'required' }
+type Row = [string, string]
 
-const completeGame = (winner: 'home' | 'away', loser: number, to: number): Game => {
-  const w = Math.max(to, loser + 2)
-  return winner === 'home' ? { home: w, away: loser } : { home: loser, away: w }
+const gameOk = (g: Game, to: number) => {
+  const win = Math.max(g.home, g.away)
+  const lose = Math.min(g.home, g.away)
+  return win >= to && (lose >= to - 1 ? win - lose === 2 : win === to)
 }
 
 /**
- * Score entry (M-5) in two steps: first the match score in games (3:1, 3:2, 3:0), then —
- * optionally, or always when the format demands it — the points of every game.
+ * Score entry (M-5): first the match score in games (3:0 … 0:3), then — optionally, or always
+ * when the format demands it — the points of every game, both sides typed separately.
  * `mode: 'correct'` asks for a reason; network failures go to the offline queue.
  */
 export function ScoreEntry(p: {
@@ -27,10 +29,10 @@ export function ScoreEntry(p: {
   enqueue?: (path: string, body: unknown) => void
 }) {
   const { match, rules } = p
+  const w = rules.winsNeeded
   const mode = rules.gamePoints ?? 'optional'
   const [sets, setSets] = useState<[number, number] | null>(null)
-  const [games, setGames] = useState<Game[]>([])
-  const [loser, setLoser] = useState(5)
+  const [rows, setRows] = useState<Row[]>([])
   const [retired, setRetired] = useState<'home' | 'away' | null>(null)
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
@@ -39,18 +41,43 @@ export function ScoreEntry(p: {
   const [conflictWith, setConflictWith] = useState<{ setsHome: number; setsAway: number } | null>(null)
   const h = sets ? sets[0] : 0
   const a = sets ? sets[1] : 0
-  const won = (side: 'home' | 'away') =>
-    games.filter((g) => (side === 'home' ? g.home > g.away : g.away > g.home)).length
-  const total = h + a
-  const gamesDone = games.length === total
+  const rowCount = retired ? 2 * w - 1 : h + a
+  const shown = Array.from({ length: rowCount }, (_, i): Row => rows[i] ?? ['', ''])
+  const filled = shown.filter((r) => r[0] !== '' && r[1] !== '')
+  const games: Game[] = filled.map((r) => ({ home: Number(r[0]), away: Number(r[1]) }))
+  const bad = (r: Row) =>
+    r[0] !== '' && r[1] !== '' && !gameOk({ home: Number(r[0]), away: Number(r[1]) }, rules.pointsToWin)
+  const anyBad = shown.some(bad)
+  const partial = shown.some((r) => (r[0] === '') !== (r[1] === ''))
+  const complete = filled.length === rowCount
+  // Games must add up to the picked score, and no game may follow the deciding one.
+  const consistent = (() => {
+    let x = 0
+    let y = 0
+    for (const g of games) {
+      if (x === w || y === w) return false
+      if (g.home > g.away) x++
+      else y++
+    }
+    return x === h && y === a
+  })()
+  const mismatch = !retired && complete && !anyBad && games.length > 0 && !consistent
   const needGames = mode === 'required'
   // A retirement keeps the games that were actually played, so it does not need a full set.
-  const ready = Boolean(sets) && (retired ? true : (!needGames || gamesDone) && (games.length === 0 || gamesDone))
-  useEffect(() => setImpact(null), [h, a, retired, games.length])
+  const ready = retired
+    ? !anyBad && !partial
+    : Boolean(sets) && !anyBad && !partial && (games.length === 0 ? !needGames : complete && consistent)
+  const rowsKey = JSON.stringify(rows)
+  useEffect(() => setImpact(null), [h, a, retired, rowsKey])
 
   const pickScore = (x: number, y: number) => {
     setSets([x, y])
-    setGames([])
+    setRows([])
+  }
+  const setCell = (i: number, side: 0 | 1, v: string) => {
+    const next = shown.map((r): Row => [r[0], r[1]])
+    next[i]![side] = v.replace(/\D/g, '').slice(0, 2)
+    setRows(next)
   }
 
   const save = async () => {
@@ -80,10 +107,10 @@ export function ScoreEntry(p: {
   }
 
   const name = (s: 'home' | 'away') => match[s]?.name ?? '—'
-  const scores: [number, number][] = Array.from({ length: rules.winsNeeded }, (_, l) => l).flatMap((l) => [
-    [rules.winsNeeded, l],
-    [l, rules.winsNeeded],
-  ])
+  const scores: [number, number][] = [
+    ...Array.from({ length: w }, (_, l): [number, number] => [w, l]),
+    ...Array.from({ length: w }, (_, l): [number, number] => [w - 1 - l, w]),
+  ]
 
   return (
     <Modal title={`${t.conduct.score} · № ${match.number}`} onClose={p.onClose}>
@@ -120,63 +147,35 @@ export function ScoreEntry(p: {
           </div>
         </div>
 
-        {sets && mode !== 'none' && (
+        {rowCount > 0 && mode !== 'none' && (
           <div className="score__step">
             <h3>
               <i>2</i>
               {needGames ? t.conduct.stepGames : t.conduct.stepGamesOptional}
             </h3>
-            <div className="score__games mono">
-              {games.map((g, i) => (
-                <span key={i} className="chip">
-                  {g.home}:{g.away}
-                </span>
-              ))}
-              {!games.length && <span className="small muted">{t.conduct.noGamesYet}</span>}
-            </div>
-            {!gamesDone && (
-              <>
-                <label className="small">
-                  {t.conduct.loserPoints}
-                  <div className="score__points">
-                    {[0, 3, 5, 7, 8, 9].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`button button--sm${loser === n ? ' button--primary' : ''}`}
-                        onClick={() => setLoser(n)}
-                      >
-                        {n}
-                      </button>
-                    ))}
+            <div className="score__sets">
+              {shown.map((r, i) => (
+                <div key={i} className={`score__set${bad(r) ? ' is-bad' : ''}`}>
+                  <small>{i + 1}</small>
+                  {([0, 1] as const).map((side) => (
                     <input
-                      type="number"
-                      min={0}
-                      max={40}
-                      value={loser}
-                      onChange={(e) => setLoser(Number(e.target.value))}
-                      aria-label={t.conduct.loserPoints}
+                      key={side}
+                      inputMode="numeric"
+                      className="mono"
+                      value={r[side]}
+                      aria-label={`${i + 1} · ${name(side === 0 ? 'home' : 'away')}`}
+                      aria-invalid={bad(r) || undefined}
+                      onChange={(e) => setCell(i, side, e.target.value)}
                     />
-                  </div>
-                </label>
-                <div className="score__big">
-                  {(['home', 'away'] as const).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className="button"
-                      disabled={won(s) >= (s === 'home' ? h : a)}
-                      onClick={() => setGames([...games, completeGame(s, loser, rules.pointsToWin)])}
-                    >
-                      {name(s)}
-                    </button>
                   ))}
                 </div>
-              </>
-            )}
-            {games.length > 0 && (
+              ))}
+            </div>
+            {anyBad && <p className="small note note--error">{t.conduct.gameInvalid}</p>}
+            {mismatch && <p className="small note note--error">{t.conduct.gamesMismatch}</p>}
+            {filled.length > 0 && (
               <div>
-                <button type="button" className="button button--sm button--ghost" onClick={() => setGames([])}>
+                <button type="button" className="button button--sm button--ghost" onClick={() => setRows([])}>
                   {t.conduct.clearGames}
                 </button>
               </div>
@@ -242,7 +241,7 @@ export function ScoreEntry(p: {
             className="button"
             type="button"
             onClick={() => {
-              setGames([])
+              setRows([])
               setSets(null)
               setRetired(null)
               setImpact(null)

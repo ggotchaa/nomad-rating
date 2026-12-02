@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../../api/client.ts'
-import type { ManageTournament, Participant, TournamentCategory, TournamentDetail } from '../../api/types.ts'
+import type { ManageTournament, Participant, TournamentDetail } from '../../api/types.ts'
 import { useApi, useRoom } from '../../app/hooks.ts'
 import { errorText, t } from '../../i18n/index.ts'
-import { formatDateTime, formatDuration, formatTenge, formatTime, restrictionLabel } from '../../i18n/format.ts'
+import { formatDateTime, formatDuration, formatTenge } from '../../i18n/format.ts'
 import { Async, StatusChip } from '../../ui/kit.tsx'
-import { TournamentForm } from '../conduct/TournamentForm.tsx'
+import { SavedCategories, TournamentForm } from '../conduct/TournamentForm.tsx'
 import type { TournamentInput } from '../conduct/TournamentForm.tsx'
 import { RegistrationQr } from '../tournaments/ShareBox.tsx'
 import { Structure } from '../tournaments/Structure.tsx'
@@ -206,70 +206,19 @@ function Entries({
 }
 
 /** Categories of the tournament day: the main tournament is the first one, each category is run on its own page. */
-function Categories({ d, clubId }: { d: TournamentDetail; clubId: number }) {
-  const navigate = useNavigate()
-  const [adding, setAdding] = useState(false)
-  const list: TournamentCategory[] = d.categories.length
-    ? d.categories
-    : [{ id: d.id, slug: d.slug, name: d.categoryName, isMain: true, startsAt: d.startsAt, status: d.status, type: d.type, restrictions: d.restrictions, fee: d.fee, maxParticipants: d.maxParticipants, taken: d.taken, myStatus: null }]
-  const open = ['draft', 'published', 'registration_closed', 'running'].includes(d.status)
+function Categories({ d, clubId, onChanged }: { d: TournamentDetail & TournamentInput; clubId: number; onChanged: () => void }) {
   return (
     <section className="panel">
-      <div className="panel__head">
-        <h2>
-          {t.cat.title} · {list.length}
-        </h2>
-        {open && (
-          <button className="button button--sm" onClick={() => setAdding(!adding)}>
-            {adding ? t.common.close : `+ ${t.cat.add}`}
-          </button>
-        )}
-      </div>
-      <div className="tablewrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t.cat.name}</th>
-              <th>{t.cat.start}</th>
-              <th>{t.cat.limits}</th>
-              <th>{t.misc.status}</th>
-              <th className="num">{t.t.participants}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((c) => (
-              <tr key={c.id}>
-                <td>
-                  {c.id === d.id ? (
-                    <>
-                      {c.name ?? t.cat.main} <span className="muted small">· {t.cat.thisPage}</span>
-                    </>
-                  ) : (
-                    <Link to={`/manage/tournaments/${c.id}`}>{c.name ?? t.cat.main}</Link>
-                  )}
-                </td>
-                <td className="mono">{formatTime(c.startsAt)}</td>
-                <td className="muted small">{restrictionLabel(c.restrictions) ?? t.t.noLimits}</td>
-                <td>
-                  <StatusChip status={c.status} />
-                </td>
-                <td className="num">
-                  {c.taken} / {c.maxParticipants}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {adding && (
-        <TournamentForm
+      <div className="form form--cols">
+        <SavedCategories
+          main={d}
+          list={d.categories}
           clubId={clubId}
           hallId={d.hall.id}
-          parent={{ id: d.id, startsAt: d.startsAt }}
-          initial={{ type: d.type, maxParticipants: d.maxParticipants, fee: d.fee, startsAt: d.startsAt }}
-          onSaved={(id) => navigate(`/manage/tournaments/${id}`)}
+          tables={d.tableIds?.length ?? 1}
+          onChanged={onChanged}
         />
-      )}
+      </div>
     </section>
   )
 }
@@ -433,11 +382,11 @@ export function ManageTournamentPage() {
                     hallId={d.hall.id}
                     initial={d}
                     parent={d.parentId && d.event ? { id: d.event.id, startsAt: d.event.startsAt } : undefined}
-                    categories={!d.parentId && d.categories.length > 1}
+                    categoryList={!d.parentId ? d.categories : undefined}
                     onSaved={() => state.reload()}
                   />
                 )}
-                {!d.parentId && <Categories d={d} clubId={club.id} />}
+                {!d.parentId && !editing && <Categories d={d} clubId={club.id} onChanged={state.reload} />}
 
                 <section className="panel">
                   <div className="panel__head">

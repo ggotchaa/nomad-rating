@@ -20,20 +20,22 @@ export function useApi<T>(path: string | null) {
 }
 
 /** Subscribes to a WebSocket room of the API gateway; reconnects while mounted. */
-export function useRoom(room: string | null, onEvent: (type: string) => void) {
+export function useRoom(room: string | string[] | null, onEvent: (type: string) => void) {
   const handler = useRef(onEvent)
   handler.current = onEvent
+  const key = Array.isArray(room) ? room.join('|') : room
   useEffect(() => {
-    if (!room) return
+    if (!key) return
+    const rooms = key.split('|')
     let socket: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     let closed = false
     const connect = () => {
       socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
-      socket.onopen = () => socket?.send(JSON.stringify({ type: 'subscribe', room }))
+      socket.onopen = () => rooms.forEach((r) => socket?.send(JSON.stringify({ type: 'subscribe', room: r })))
       socket.onmessage = (e) => {
         const msg = JSON.parse(String(e.data)) as { type: string; room?: string }
-        if (msg.room === room && msg.type !== 'subscribed') handler.current(msg.type)
+        if (msg.room && rooms.includes(msg.room) && msg.type !== 'subscribed') handler.current(msg.type)
       }
       socket.onclose = () => {
         if (!closed) timer = setTimeout(connect, 3000)
@@ -45,7 +47,7 @@ export function useRoom(room: string | null, onEvent: (type: string) => void) {
       clearTimeout(timer)
       socket?.close()
     }
-  }, [room])
+  }, [key])
 }
 
 export function useStored(key: string, initial: string) {

@@ -68,8 +68,13 @@ export type TournamentFormat = {
 }
 
 export const FORMAT_TEMPLATES = [
-  'round_robin',
   'olympic',
+  'round_robin',
+  'places1',
+  'places2',
+  'groups_places1',
+  'groups_places2',
+  'groups_two',
   'gs1',
   'gs2',
   'gs3',
@@ -86,9 +91,17 @@ export type TemplateParams = {
   bracket?: 'all_places' | 'single_elim' | 'minus2'
   /** Consolation bracket kind for «группы + основная + утешительная». */
   consolation?: 'all_places' | 'single_elim' | 'minus2'
+  /** Players going on from every group (places 1…perGroup): to the bracket, or to the upper one of two. */
+  perGroup?: number
+  /** Upper and lower bracket kinds for «группы → две сетки». */
+  upper?: 'all_places' | 'single_elim' | 'minus2'
+  lower?: 'all_places' | 'single_elim' | 'minus2'
   match?: Partial<MatchRules>
   restMinutes?: number
 }
+
+/** Templates shown when creating a tournament, in this order (the rest are kept for old tournaments). */
+export const PICKER_TEMPLATES = ['olympic', 'round_robin', 'places1', 'places2', 'groups_places1', 'groups_places2', 'groups_two'] as const
 
 /** Suggested bracket size for ГС-1/ГС-2: the power of two closest to two per group, not above the player count. */
 export function suggestAdvance(players: number, groupSize = 4): number {
@@ -97,6 +110,8 @@ export function suggestAdvance(players: number, groupSize = 4): number {
   while (n * 2 <= Math.min(players, groups * 2)) n *= 2
   return n
 }
+
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 export function formatTemplate(id: FormatTemplateId, players: number, params: TemplateParams = {}): TournamentFormat {
   const base = {
@@ -128,6 +143,44 @@ export function formatTemplate(id: FormatTemplateId, players: number, params: Te
         transitions: [],
         placement: [{ stage: 'main', who: 'all' }],
       }
+    case 'places1':
+    case 'places2': {
+      const main = placesStage('main', id === 'places1' ? 'all_places' : 'minus2')
+      return { ...base, stages: [main], transitions: [], placement: [{ stage: 'main', who: 'all' }] }
+    }
+    case 'groups_places1':
+    case 'groups_places2': {
+      const k = Math.min(params.perGroup ?? 2, groupSize - 1)
+      return {
+        ...base,
+        stages: [groups, placesStage('main', id === 'groups_places1' ? 'all_places' : 'minus2')],
+        transitions: [{ from: 'groups', to: 'main', rule: { by: 'places', places: range(1, k) } }],
+        placement: [
+          { stage: 'main', who: 'all' },
+          { stage: 'groups', who: 'not_advanced' },
+        ],
+      }
+    }
+    case 'groups_two': {
+      const k = Math.min(params.perGroup ?? 2, groupSize - 1)
+      return {
+        ...base,
+        stages: [
+          groups,
+          placesStage('main', params.upper ?? 'all_places', 'Верхняя сетка'),
+          placesStage('consolation', params.lower ?? 'all_places', 'Нижняя сетка'),
+        ],
+        transitions: [
+          { from: 'groups', to: 'main', rule: { by: 'places', places: range(1, k) } },
+          { from: 'groups', to: 'consolation', rule: { by: 'places', places: range(k + 1, groupSize) } },
+        ],
+        placement: [
+          { stage: 'main', who: 'all' },
+          { stage: 'consolation', who: 'all' },
+          { stage: 'groups', who: 'not_advanced' },
+        ],
+      }
+    }
     case 'olympic':
       return {
         ...base,
