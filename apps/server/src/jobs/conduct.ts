@@ -69,9 +69,10 @@ export async function warnUnderfilled(now = new Date()): Promise<number> {
   return due.length
 }
 
-/** Cancelled 2 hours before the start if still under the minimum and the organiser did not confirm; players are notified. */
+/** Cancelled 2 hours before the start if still under the minimum and the organiser did not confirm; players are notified.
+ *  The organiser always gets at least an hour after the warning, so a tournament published close to its start is not cancelled at once. */
 export async function autoCancelUnderfilled(now = new Date()): Promise<number> {
-  const due = await underfilled((n) => sql<SqlBool>`t.underfill_ack_at IS NULL AND t.starts_at <= ${new Date(n.getTime() + 2 * HOUR)}`, now)
+  const due = await underfilled((n) => sql<SqlBool>`t.underfill_ack_at IS NULL AND t.underfill_warned_at <= ${new Date(n.getTime() - HOUR)} AND t.starts_at <= ${new Date(n.getTime() + 2 * HOUR)}`, now)
   for (const t of due) {
     await cancelTournament(t.id, null, 'too_few_participants')
     await audit({ actorUserId: null, entity: 'tournament', entityId: t.id, action: 'auto_cancel', after: { taken: Number(t.taken ?? 0), min: t.min_participants } })
